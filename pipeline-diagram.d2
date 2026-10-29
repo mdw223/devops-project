@@ -1,0 +1,83 @@
+vars: {
+  gh: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/github/github-original.svg"
+  ga: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/githubactions/githubactions-original.svg"
+  dk: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/docker/docker-original.svg"
+  an: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/ansible/ansible-original.svg"
+  pw: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/playwright/playwright-original.svg"
+  pm: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/postman/postman-original.svg"
+  aw: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/amazonwebservices/amazonwebservices-original.svg"
+  es: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/eslint/eslint-original.svg"
+  dc: "https://cdn.simpleicons.org/discord"
+  d2-config: {
+    layout-engine: dagre
+    pad: 40
+  }
+}
+
+grid-columns: 1
+grid-gap: 40
+
+classes: {
+  step: { style: { border-radius: 10; fill: white; stroke: "#cdd2e0"; font-size: 20 } }
+  fail: { style: { border-radius: 10; fill: "#fdf1f1"; stroke: "#d64545"; font-size: 20 } }
+  gate: { style: { border-radius: 10; fill: "#fff7e6"; stroke: "#d9961a"; font-size: 20; bold: true } }
+  pill: { shape: rectangle; style: { border-radius: 30; fill: "#f6f7fb"; stroke: "#1a2233"; stroke-width: 2; font-size: 20; bold: true } }
+  col:  { style: { border-radius: 14; fill: "#fafbfe"; stroke: "#d5d9e4"; stroke-width: 2; font-size: 24; bold: true } }
+}
+
+
+chain: "" {
+  style: { fill: transparent; stroke: transparent }
+  grid-rows: 1
+  grid-gap: 110
+  developer: Developer { class: pill; icon: ${gh} }
+  feature: feature branch { class: pill; icon: ${gh} }
+  dev: dev branch { class: pill; icon: ${gh} }
+  release: release branch { class: pill; icon: ${gh} }
+  main: main branch { class: pill; icon: ${gh} }
+  developer -> feature: push
+  feature -> dev: "PR → merge"
+  dev -> release: "PR → merge"
+  release -> main: "merge (after approval)"
+}
+
+cols: "" {
+  style: { fill: transparent; stroke: transparent }
+  grid-rows: 1
+  grid-gap: 40
+
+  dev: dev branch {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: GitHub-hosted runner { icon: ${ga}; style: { fill: transparent; stroke: transparent; font-size: 18 } }
+    lint: Lint (frontend + backend) { class: step; icon: ${es} }
+    unit: Unit Tests { class: step; icon: ${ga} }
+    notify: Discord Notify (pass/fail) { class: step; icon: ${dc} }
+  }
+
+  release: release branch → Staging {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Self-hosted runner · Staging EC2 { icon: ${aw}; style: { fill: transparent; stroke: transparent; font-size: 18 } }
+    build: Build + push Docker image → Docker Hub { class: step; icon: ${dk} }
+    deploy: Ansible: configure + deploy to Staging VM { class: step; icon: ${an} }
+    e2e: Playwright E2E Tests { class: step; icon: ${pw} }
+    api: Postman API Tests { class: step; icon: ${pm} }
+    notify: Discord Notify { class: step; icon: ${dc} }
+    rollback: "[FAIL] Auto-rollback" { class: fail; icon: ${an} }
+    gate: "[PASS] Manual Approval Gate" { class: gate; icon: ${gh} }
+  }
+
+  main: main branch → Production {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Self-hosted runner · Production EC2 { icon: ${aw}; style: { fill: transparent; stroke: transparent; font-size: 18 } }
+    deploy: Ansible: deploy to Production VM { class: step; icon: ${an} }
+    smoke: Smoke Tests (Playwright + Postman) { class: step; icon: ${pw} }
+    notify: Discord Notify { class: step; icon: ${dc} }
+    rollback: "[FAIL] Auto-rollback to previous release" { class: fail; icon: ${an} }
+  }
+}
