@@ -1,0 +1,21 @@
+name: Commit message lint
+on:
+  pull_request:
+    branches: [dev, main, "release/**"]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Check commit messages
+        run: |
+          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore): #[0-9]+ .{3,}$'
+          bad=0
+          while IFS= read -r msg; do
+            if ! echo "$msg" | grep -qE "$pattern"; then
+              echo "❌ Bad commit message: $msg"; bad=1
+            fi
+          done < <(git log --no-merges --format=%s origin/${{ github.base_ref }}..HEAD)
+          exit $bad
