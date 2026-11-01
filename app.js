@@ -1,47 +1,95 @@
 // app.js
 
 const express = require('express');
-const { coffees, orders } = require('./data');
+const pool = require('./db/pool');
+const { migrate } = require('./db/migrate');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static('public'));
-module.exports = app;
 
-// Endpoint to fetch available coffees
-app.get('/coffees', (req, res) => {
-	res.json(coffees);
-});
+function handle(fn) {
+	return (req, res, next) => {
+		fn(req, res, next).catch(next);
+	};
+}
 
-// Endpoint to place an order
-app.post('/order', (req, res) => {
+function coffeeJson(row) {
+	return {
+		id: row.id,
+		name: row.name,
+		price: Number(row.price),
+	};
+}
+
+function orderJson(row) {
+	return {
+		orderId: row.id,
+		coffeeName: row.coffee_name,
+		quantity: row.quantity,
+		total: Number(row.total),
+	};
+}
+
+app.get('/coffees', handle(async (req, res) => {
+	const result = await pool.query(
+		'SELECT id, name, price FROM coffees ORDER BY id'
+	);
+	res.json(result.rows.map(coffeeJson));
+}));
+
+app.post('/order', handle(async (req, res) => {
 	const { coffeeId, quantity } = req.body;
+	const coffeeResult = await pool.query(
+		'SELECT id, name, price FROM coffees WHERE id = $1',
+		[coffeeId]
+	);
 
-	const coffee = coffees.find(c => c.id === coffeeId);
-
-	if (!coffee) {
+	if (coffeeResult.rowCount === 0) {
 		return res.status(400).json({ error: 'Invalid coffee ID' });
 	}
 
-	const order = {
-		orderId: orders.length + 1,
-		coffeeName: coffee.name,
-		quantity,
-		total: coffee.price * quantity
-	};
+	const coffee = coffeeResult.rows[0];
+	const total = Number(coffee.price) * quantity;
+	const orderResult = await pool.query(
+		`INSERT INTO orders (coffee_id, coffee_name, quantity, total)
+		 VALUES ($1, $2, $3, $4)
+		 RETURNING id, coffee_name, quantity, total`,
+		[coffee.id, coffee.name, quantity, total]
+	);
 
-	orders.push(order);
+	res.status(201).json(orderJson(orderResult.rows[0]));
+}));
 
-	res.status(201).json(order);
+app.get('/orders', handle(async (req, res) => {
+	const result = await pool.query(
+		`SELECT id, coffee_name, quantity, total
+		 FROM orders
+		 ORDER BY id`
+	);
+	res.json(result.rows.map(orderJson));
+}));
+
+app.use((err, _req, res, _next) => {
+	console.error(err);
+	res.status(500).json({ error: 'Internal server error' });
 });
 
-// Endpoint to fetch all orders
-app.get('/orders', (req, res) => {
-	res.json(orders);
-});
+async function start() {
+	await migrate();
+	app.listen(PORT, () => {
+		console.log(`Server started on http://localhost:${PORT}`);
+	});
+}
 
-app.listen(PORT, () => {
-	console.log(`Server started on http://localhost:${PORT}`);
-});
+if (require.main === module) {
+	start().catch((err) => {
+		console.error(err);
+		process.exit(1);
+	});
+}
+
+module.exports = app;
+module.exports.start = start;

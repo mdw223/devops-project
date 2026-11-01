@@ -23,8 +23,9 @@ services:
     container_name: coffee-app
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:${PORT:-3000}"
     environment:
+      PORT: ${PORT:-3000}
       DATABASE_URL: ${DATABASE_URL}
     depends_on:
       db:

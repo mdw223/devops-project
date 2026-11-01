@@ -1,39 +1,38 @@
 
 # COFFEE PROJECT
 
-Assumes that you have `npm` / `node` installed.
+Assumes that you have Docker. `npm` / `node` are only needed to run tests on the host.
 
 ## Architecture
 
 Two containers: `coffee-app` and `coffee-db`.
 
-`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on port 3000. `public/script.js` calls those routes on the same host, so the page and the API are the same container. The commented `image:` name `coffee-api` in `compose.yml` is the registry name for that image.
+`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on `PORT` from `.env`. `public/script.js` calls those routes on the same host, so the page and the API are the same container. The commented `image:` name `coffee-api` in `compose.yml` is the registry name for that image.
 
 `coffee-db` is Postgres. The app reaches it with `DATABASE_URL` at hostname `db`. Data is kept in the `postgres_data` volume.
 
 ## App
 
-```
-npm install express axios
-```
-
-```
-node app.js
+```bash
+cp .env.example .env
+docker compose up --build
 ```
 
-```
-http://localhost:3000
+Open `http://localhost:3000` when `PORT` is 3000. The app creates the tables and seed coffees on startup. To run that step on its own:
+
+```bash
+docker compose exec app npm run migrate
 ```
 
 ## Tests
 
-```
-npm install mocha chai supertest --save-dev
+```bash
+docker compose up -d db
+npm install
+DATABASE_URL=postgres://coffee:coffee@127.0.0.1:5432/coffee npm test
 ```
 
-```
-npm test
-```
+Jest runs on the host. Hostname `db` in `.env` only resolves inside Compose, so the test command above uses `127.0.0.1`.
 
 ## Git branches
 
