@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node app.js",
     "test": "jest --forceExit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "engines": {
     "node": ">=18"
