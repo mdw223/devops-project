@@ -4,7 +4,7 @@ on:
     branches: [dev, main, "release/**"]
 
 jobs:
-  lint:
+  commit-lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
