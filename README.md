@@ -1,7 +1,7 @@
 
 # COFFEE PROJECT
 
-Assumes that you have Docker. `npm` / `node` are only needed to run tests on the host.
+Assumes that you have Docker.
 
 ## Architecture
 
@@ -27,12 +27,10 @@ docker compose exec app npm run migrate
 ## Tests
 
 ```bash
-docker compose up -d db
-npm install
-DATABASE_URL=postgres://coffee:coffee@127.0.0.1:5432/coffee npm test
+npm test
 ```
 
-Jest runs on the host. Hostname `db` in `.env` only resolves inside Compose, so the test command above uses `127.0.0.1`.
+That starts a temporary Postgres container, runs Jest in a container on the same Docker network, and removes both when the run finishes. The suite uses that database, not `coffee-db`.
 
 ## Git branches
 

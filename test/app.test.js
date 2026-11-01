@@ -3,9 +3,19 @@
 
 const request = require('supertest');
 const chai = require('chai');
-const app = require('../app'); // path to your app.js file
+const app = require('../app');
+const pool = require('../db/pool');
+const { migrate } = require('../db/migrate');
 
 const expect = chai.expect;
+
+beforeAll(async () => {
+	await migrate();
+});
+
+afterAll(async () => {
+	await pool.end();
+});
 
 describe('Coffee Delivery Service API', () => {
 	describe('GET /coffees', () => {
