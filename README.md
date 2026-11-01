@@ -3,6 +3,14 @@
 
 Assumes that you have `npm` / `node` installed.
 
+## Architecture
+
+Two containers: `coffee-app` and `coffee-db`.
+
+`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on port 3000. `public/script.js` calls those routes on the same host, so the page and the API are the same container. The commented `image:` name `coffee-api` in `compose.yml` is the registry name for that image.
+
+`coffee-db` is Postgres. The app reaches it with `DATABASE_URL` at hostname `db`. Data is kept in the `postgres_data` volume.
+
 ## App
 
 ```
