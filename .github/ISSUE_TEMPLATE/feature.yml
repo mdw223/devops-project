@@ -1,0 +1,14 @@
+name: Feature
+description: Propose a new feature
+labels: [feature]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: "- [ ] ..."
