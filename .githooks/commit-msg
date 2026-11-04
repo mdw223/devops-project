@@ -1,5 +1,5 @@
-# runs after you write the message and rejects the commit if it doesn’t match
 #!/usr/bin/env bash
+# runs after you write the message and rejects the commit if it doesn't match
 first_line=$(head -n1 "$1")
 
 # let merge and revert commits through

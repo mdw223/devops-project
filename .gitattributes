@@ -1,0 +1,4 @@
+# Force Unix line endings for scripts Git executes directly.
+# core.autocrlf=true otherwise checks them out with CR and sh refuses to run them.
+.githooks/* text eol=lf
+*.sh text eol=lf
