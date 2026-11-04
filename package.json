@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node app.js",
     "migrate": "node scripts/migrate.js",
-    "test": "jest --forceExit",
+    "test": "sh scripts/test.sh",
     "lint": "eslint .",
     "prepare": "git config core.hooksPath .githooks"
   },

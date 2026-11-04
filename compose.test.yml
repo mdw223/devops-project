@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:16
+    container_name: coffee-test-db
+    environment:
+      POSTGRES_USER: coffee
+      POSTGRES_PASSWORD: coffee
+      POSTGRES_DB: coffee
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coffee -d coffee"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  test:
+    build: .
+    container_name: coffee-test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://coffee:coffee@db:5432/coffee
+    command: ["npx", "jest", "--forceExit"]
