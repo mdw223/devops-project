@@ -50,7 +50,7 @@ ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
 ansible-playbook playbooks/bootstrap.yml playbooks/deploy.yml --syntax-check -e target_env=staging
 ```
 
-`hosts.yml` is gitignored. The SSH user is `ubuntu`, with passwordless sudo.
+`hosts.yml` is gitignored. The SSH user is `ubuntu`, with passwordless sudo. `all.vars` sets `ansible_ssh_private_key_file` to `~/.ssh/aws-key.pem` and passes `-o IdentitiesOnly=yes`, so Ansible offers that key only.
 
 GitHub Actions secrets:
 

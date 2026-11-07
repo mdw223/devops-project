@@ -5,19 +5,20 @@
 # ubuntu on staging needs the AWS_SSH_KEY public half in ~/.ssh/authorized_keys.
 # This is for a manual, local run of the ansible playbook.
 all:
+  vars:
+    ansible_user: ubuntu
+    ansible_ssh_private_key_file: ~/.ssh/aws-key.pem
+    ansible_ssh_common_args: "-o IdentitiesOnly=yes"
   children:
     builder:
       hosts:
         runner:
           ansible_host: RUNNER_IP
-          ansible_user: ubuntu
     staging:
       hosts:
         staging_vm:
           ansible_host: STAGING_IP
-          ansible_user: ubuntu
     production:
       hosts:
         production_vm:
           ansible_host: PRODUCTION_IP
-          ansible_user: ubuntu
