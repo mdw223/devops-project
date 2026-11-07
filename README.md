@@ -7,7 +7,7 @@ Assumes that you have Docker.
 
 Two containers: `coffee-app` and `coffee-db`.
 
-`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on `PORT` from `.env`. `public/script.js` calls those routes on the same host, so the page and the API are the same container. The commented `image:` name `coffee-api` in `compose.yml` is the registry name for that image.
+`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on `PORT` from `.env`. `public/script.js` calls those routes on the same host, so the page and the API are the same container. `compose.yml` builds that image on your machine. Staging and production pull a GHCR tag instead, described under Deployment.
 
 `coffee-db` is Postgres. The app reaches it with `DATABASE_URL` at hostname `db`. Data is kept in the `postgres_data` volume.
 
@@ -23,6 +23,39 @@ Open `http://localhost:3000` when `PORT` is 3000. The app creates the tables and
 ```bash
 docker compose exec app npm run migrate
 ```
+
+## Deployment
+
+Two Ubuntu VMs. The staging VM runs the app and the self-hosted GitHub Actions runner. The production VM runs the app. In `ansible/inventory/hosts.yml.example`, `runner` and `staging_vm` are that same staging address.
+
+A push to `release/**` builds `ghcr.io/<owner>/coffee-delivery-api-staging:<git-sha>` and deploys it to staging. A push to `main` builds `ghcr.io/<owner>/coffee-delivery-api-production:<git-sha>` and deploys it to production. Both workflows run on the runner. The production job SSHes from the staging VM to the production VM.
+
+`compose.yml` stays the local file (`docker compose up --build`). On a VM, the `deploy` role writes `/opt/coffee/compose.yml` from `ansible/roles/deploy/templates/compose.yml.j2`. That file names the pushed image and has no `build:` key. Compose starts `coffee-app` and Postgres. The image command is `npm start`, which migrates the database and listens. `DATABASE_URL` uses hostname `db`. Postgres is not published on the VM. The app listens on port 3000. `docker compose down` does not pass `-v`, so the `postgres_data` volume stays. Ansible pulls the new image before it stops the old containers. If the pull fails, the containers that are already running stay up.
+
+The `docker` role installs Docker Engine, Buildx, and the Compose plugin when `docker version` or `docker compose version` fails, then starts the service. The `deploy` role logs in to ghcr.io, writes `/opt/coffee/compose.yml` and `/opt/coffee/.env`, pulls, replaces the containers, and logs out. The registry username is `github.actor`. The password is the job's `GITHUB_TOKEN`. `POSTGRES_PASSWORD` is the Actions secret of the same name. Postgres user and database default to `coffee`. The playbook reads the token and the password from the job environment.
+
+The runner needs Docker before `docker/login-action` can push an image. From a machine that can SSH to both VMs, once:
+
+```bash
+cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
+# runner and staging_vm: the staging VM address
+# production_vm: the production VM address
+cd ansible
+ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
+```
+
+`hosts.yml` is gitignored. The SSH user is `ubuntu`, with passwordless sudo.
+
+GitHub Actions secrets:
+
+| Secret | Value |
+|--------|--------|
+| `AWS_SSH_KEY` | Private key that can SSH to both VMs as `ubuntu` |
+| `STAGING_HOST` | `127.0.0.1`. The staging job SSHes from the staging VM to itself. The public IP is usually not reachable from inside the VM. |
+| `PRODUCTION_HOST` | Address of the production VM, reachable from staging on port 22 |
+| `POSTGRES_PASSWORD` | Password written to `/opt/coffee/.env` on each deploy |
+
+Put the matching public key in `/home/ubuntu/.ssh/authorized_keys` on both VMs. The staging security group must allow outbound SSH to production on port 22. Each VM must allow inbound traffic on the app port.
 
 ## Tests
 

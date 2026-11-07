@@ -28,7 +28,7 @@
     mode: "0755"
 
 - name: Write the Compose file
-  ansible.builtin.template:
+  ansible.builtin.template: # fills in these varibales into the template when written
     src: compose.yml.j2
     dest: /opt/coffee/compose.yml
     mode: "0644"
