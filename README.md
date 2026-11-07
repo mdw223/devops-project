@@ -44,6 +44,12 @@ cd ansible
 ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
 ```
 
+`deploy.yml` puts `target_env` in `hosts`, so a syntax check has to pass that variable. From `ansible/`:
+
+```bash
+ansible-playbook playbooks/bootstrap.yml playbooks/deploy.yml --syntax-check -e target_env=staging
+```
+
 `hosts.yml` is gitignored. The SSH user is `ubuntu`, with passwordless sudo.
 
 GitHub Actions secrets:
