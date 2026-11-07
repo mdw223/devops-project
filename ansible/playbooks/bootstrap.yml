@@ -1,0 +1,9 @@
+# Install Docker on the two VMs. The runner is the staging VM, so runner and
+# staging_vm in the inventory are the same host. Run this once from a machine
+# that can SSH to both VMs, before the first image build:
+#   ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
+- name: Install Docker
+  hosts: all
+  become: true
+  roles:
+    - docker
