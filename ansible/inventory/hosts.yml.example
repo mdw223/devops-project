@@ -3,6 +3,7 @@
 # For the staging deploy, STAGING_HOST is 127.0.0.1: the job SSHes from that
 # VM to itself, and the public IP usually is not reachable from inside it.
 # ubuntu on staging needs the AWS_SSH_KEY public half in ~/.ssh/authorized_keys.
+# This is for a manual, local run of the ansible playbook.
 all:
   children:
     builder:
