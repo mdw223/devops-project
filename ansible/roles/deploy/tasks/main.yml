@@ -1,0 +1,96 @@
+- name: Require the image to deploy
+  ansible.builtin.assert:
+    that:
+      - app_image is defined
+      - app_image | length > 0
+    fail_msg: Pass app_image, for example ghcr.io/<owner>/coffee-delivery-api-staging:<sha>.
+
+- name: Read deploy secrets from the runner environment
+  ansible.builtin.set_fact:
+    ghcr_username: "{{ lookup('env', 'GHCR_USERNAME') }}"
+    ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+    postgres_password: "{{ lookup('env', 'POSTGRES_PASSWORD') }}"
+  no_log: true
+
+- name: Require GHCR_USERNAME, GHCR_TOKEN, and POSTGRES_PASSWORD
+  ansible.builtin.assert:
+    that:
+      - ghcr_username | length > 0
+      - ghcr_token | length > 0
+      - postgres_password | length > 0
+    fail_msg: Set GHCR_USERNAME, GHCR_TOKEN, and POSTGRES_PASSWORD in the environment.
+  no_log: true
+
+- name: Create the deploy directory
+  ansible.builtin.file:
+    path: /opt/coffee
+    state: directory
+    mode: "0755"
+
+- name: Write the Compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /opt/coffee/compose.yml
+    mode: "0644"
+
+- name: Write the env file
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: /opt/coffee/.env
+    mode: "0600"
+  no_log: true
+
+- name: Log in to GHCR
+  ansible.builtin.command:
+    argv:
+      - docker
+      - login
+      - ghcr.io
+      - --username
+      - "{{ ghcr_username }}"
+      - --password-stdin
+    stdin: "{{ ghcr_token }}"
+  no_log: true
+  changed_when: true # tells ansible to mark this task as changed if docker login succeeds as GHCR credentials are written into docker's config
+
+- name: Pull images
+  block:
+    - name: Pull images
+      ansible.builtin.command: # a way to run a docker compose as an Ansible command
+        argv:
+          - docker
+          - compose
+          - pull
+        chdir: /opt/coffee # reads from a compose file in the /opt/coffee directory, which Ansible wrote a few tasks ago, which contains the app_image to pull. GitHub Actions sets the app_image
+  always:
+    - name: Log out of GHCR
+      ansible.builtin.command:
+        argv:
+          - docker
+          - logout
+          - ghcr.io
+      changed_when: false
+
+- name: Stop the running containers
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - down
+    chdir: /opt/coffee
+
+- name: Start the containers
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - up
+      - -d
+    chdir: /opt/coffee
+
+- name: Wait for the app port
+  ansible.builtin.wait_for:
+    port: "{{ app_port }}"
+    host: 127.0.0.1
+    delay: 3
+    timeout: 90
