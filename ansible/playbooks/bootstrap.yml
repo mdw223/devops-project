@@ -2,6 +2,7 @@
 # staging_vm in the inventory are the same host. Run this once from a machine
 # that can SSH to both VMs, before the first image build:
 #   ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
+# this is for a manual, local run of the ansible playbook
 - name: Install Docker
   hosts: all
   become: true
