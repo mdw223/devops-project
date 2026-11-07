@@ -26,7 +26,7 @@ docker compose exec app npm run migrate
 
 ## Deployment
 
-Two Ubuntu VMs. The staging VM runs the app and the self-hosted GitHub Actions runner. The production VM runs the app. In `ansible/inventory/hosts.yml.example`, `runner` and `staging_vm` are that same staging address.
+Two Ubuntu VMs. The staging VM runs the app and the self-hosted GitHub Actions runner. The production VM runs the app. The inventory has `staging_vm` and `production_vm` only.
 
 A push to `release/**` builds `ghcr.io/<owner>/coffee-delivery-api-staging:<git-sha>` and deploys it to staging. A push to `main` builds `ghcr.io/<owner>/coffee-delivery-api-production:<git-sha>` and deploys it to production. Both workflows run on the runner. The production job SSHes from the staging VM to the production VM.
 
@@ -38,7 +38,7 @@ The runner needs Docker before `docker/login-action` can push an image. From a m
 
 ```bash
 cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
-# runner and staging_vm: the staging VM address
+# staging_vm: the staging VM address
 # production_vm: the production VM address
 cd ansible
 ansible-playbook playbooks/bootstrap.yml -i inventory/hosts.yml
