@@ -1,0 +1,15 @@
+- name: Deploy the coffee app
+  hosts: "{{ target_env }}"
+  become: true # runs tasks as sudo
+  pre_tasks: # this playbook checks the environment
+    - name: Require a known environment
+      ansible.builtin.assert:
+        that:
+          - target_env in ['staging', 'production']
+        fail_msg: target_env must be staging or production.
+  roles:
+    - docker # docker role installs docker when missing. If exists, it checks the service is running
+    - deploy # logs into ghcr.io and writes the compose file and the env file for the app_image, pulls, replaces the app and postgres containers and logs out.
+# a playbook that gets called by Github Actions' deploy job after an image is pushed
+# staging calls it with -e target_env=staging, production calls it with -e target_env=production
+# -e app_image=... is also set
