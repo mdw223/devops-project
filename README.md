@@ -61,7 +61,9 @@ GitHub Actions secrets:
 | `PRODUCTION_HOST` | Address of the production VM, reachable from staging on port 22 |
 | `POSTGRES_PASSWORD` | Password written to `/opt/coffee/.env` on each deploy |
 
-Put the matching public key in `/home/ubuntu/.ssh/authorized_keys` on both VMs. The staging security group must allow outbound SSH to production on port 22. Each VM must allow inbound traffic on the app port.
+Put the matching public key in `/home/ubuntu/.ssh/authorized_keys` on both VMs. The staging security group must allow outbound SSH to production on port 22. Each VM's security group must allow inbound TCP 3000, from your IP or from `0.0.0.0/0` if the site is public.
+
+Open staging at `http://<staging-public-ip>:3000` and production at `http://<production-public-ip>:3000`. That address is the instance's Public IPv4 address in the EC2 console. `STAGING_HOST` stays `127.0.0.1` because the runner SSHes to itself. A request that hangs means the security group is dropping port 3000. Connection refused means the port is open and `coffee-app` is not listening: on the VM, `curl http://127.0.0.1:3000` and `docker ps`.
 
 ## Tests
 
