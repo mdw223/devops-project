@@ -1,0 +1,27 @@
+$kind: http-request
+description: ""
+url: "{{STAGING_URL}}/order"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+        "coffeeId": 0,
+        "quantity": 3
+    }
+order: 4000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 4xx", function () {
+        pm.expect(pm.response.code).to.be.within(400, 499);
+      });
+
+      pm.test("Response body is not empty", function () {
+        pm.expect(pm.response.text()).to.not.be.empty;
+      });
+
+      pm.test("Response time is less than 1000ms", function () {
+        pm.expect(pm.response.responseTime).to.be.below(1000);
+      });

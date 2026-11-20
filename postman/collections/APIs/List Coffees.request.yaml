@@ -1,0 +1,45 @@
+$kind: http-request
+description: ""
+url: "{{STAGING_URL}}/coffees"
+method: GET
+order: 2000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200", function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test("Response is a JSON array", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.be.an("array");
+      });
+
+      pm.test("Each item has id, name, and price fields", function () {
+        const json = pm.response.json();
+          pm.expect(json.length).to.be.at.least(1); // Ensure there is at least one item
+        json.forEach(function (item) {
+          pm.expect(item).to.have.property("id");
+          pm.expect(item).to.have.property("name");
+          pm.expect(item).to.have.property("price");
+        });
+      });
+
+      pm.test("Each item's id is a number", function () {
+        const json = pm.response.json();
+        json.forEach(function (item) {
+          pm.expect(item.id).to.be.a("number");
+        });
+      });
+
+      pm.test("Each item's price is a positive number", function () {
+        const json = pm.response.json();
+        json.forEach(function (item) {
+          pm.expect(item.price).to.be.a("number").and.to.be.above(0);
+        });
+      });
+
+      pm.test("Response time is less than 1000ms", function () {
+        pm.expect(pm.response.responseTime).to.be.below(1000);
+      });
+    language: text/javascript
