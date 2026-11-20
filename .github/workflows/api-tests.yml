@@ -1,0 +1,80 @@
+# Runs the Postman collection against the live staging API with Newman.
+#
+# The tests are authored in Postman's git-native YAML format under
+# postman/collections/ (the single source of truth). Newman can only run
+# Collection v2.1 JSON, so scripts/postman-build.js converts the YAML to JSON
+# at CI time into build/postman/ (gitignored) and Newman runs the result.
+#
+# Triggers: every hour (cron), after a staging/production deploy succeeds,
+# and manually from the Actions tab.
+name: API Tests (Newman)
+
+on:
+  schedule:
+    - cron: "0 * * * *" # every hour, on the hour (UTC)
+  workflow_run:
+    workflows: ["Staging EC2", "Production EC2"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base URL to test (overrides the default staging URL)"
+        required: false
+        default: ""
+
+jobs:
+  newman:
+    runs-on: self-hosted
+    # On a deploy (workflow_run) only run if that deploy actually succeeded.
+    # Schedule / manual runs are unaffected.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Newman
+        run: npm install -g newman
+
+      - name: Build collections (YAML -> v2.1 JSON)
+        run: npm run postman:build
+
+      - name: Resolve base URL
+        id: target
+        env:
+          # Optional repo variable; falls back to the staging VM (this runner) on :3000.
+          REPO_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          INPUT_BASE_URL: ${{ github.event.inputs.base_url }}
+        run: |
+          url="$INPUT_BASE_URL"
+          [ -z "$url" ] && url="$REPO_BASE_URL"
+          [ -z "$url" ] && url="http://127.0.0.1:3000"
+          echo "base_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Testing against: $url"
+
+      - name: Run Postman collections
+        run: |
+          status=0
+          for collection in build/postman/*.postman_collection.json; do
+            name="$(basename "$collection" .postman_collection.json)"
+            echo "::group::newman: $name"
+            newman run "$collection" \
+              --env-var "STAGING_URL=${{ steps.target.outputs.base_url }}" \
+              --reporters cli,junit \
+              --reporter-junit-export "newman-${name}-results.xml" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-results
+          path: newman-*-results.xml
+          if-no-files-found: ignore
