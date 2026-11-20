@@ -38,9 +38,6 @@ jobs:
 
       - run: npm ci
 
-      - name: Install Newman
-        run: npm install -g newman
-
       - name: Build collections (YAML -> v2.1 JSON)
         run: npm run postman:build
 
@@ -63,7 +60,7 @@ jobs:
           for collection in build/postman/*.postman_collection.json; do
             name="$(basename "$collection" .postman_collection.json)"
             echo "::group::newman: $name"
-            newman run "$collection" \
+            npx newman run "$collection" \
               --env-var "STAGING_URL=${{ steps.target.outputs.base_url }}" \
               --reporters cli,junit \
               --reporter-junit-export "newman-${name}-results.xml" || status=1
