@@ -1,5 +1,7 @@
-
 name: Production EC2
+
+# The runner is the staging VM. PRODUCTION_HOST is the production VM, not 127.0.0.1.
+# ubuntu's authorized_keys on that VM must include the public half of AWS_SSH_KEY.
 
 on:
   push:
@@ -10,80 +12,12 @@ permissions:
   packages: write
 
 jobs:
-  compile:
-    runs-on: self-hosted
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-
-      - run: npm ci
-      - run: npm run build
-
-  compose:
-    needs: compile
-    runs-on: self-hosted
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Login to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-production:${{ github.sha }}
-
-  # Runs on the self-hosted runner, which is the staging VM, then SSHes to
-  # the production VM. PRODUCTION_HOST is that VM's address, not 127.0.0.1.
-  deploy:
-    needs: compose
-    runs-on: self-hosted
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Ansible
-        run: |
-          if ! command -v ansible-playbook >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y python3-pip
-            python3 -m pip install --user ansible-core \
-              || python3 -m pip install --user --break-system-packages ansible-core
-          fi
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Write SSH key and inventory
-        working-directory: ansible
-        env:
-          AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
-          PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
-        run: |
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$AWS_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          chmod 600 "$HOME/.ssh/deploy_key"
-          ssh-keyscan -H "$PRODUCTION_HOST" > "$HOME/.ssh/deploy_known_hosts"
-          cat > inventory/hosts.ini <<EOF
-          [production]
-          production_vm ansible_host=${PRODUCTION_HOST} ansible_user=ubuntu ansible_ssh_private_key_file=${HOME}/.ssh/deploy_key ansible_ssh_common_args="-o IdentitiesOnly=yes -o UserKnownHostsFile=${HOME}/.ssh/deploy_known_hosts"
-          EOF
-
-      - name: Deploy
-        working-directory: ansible
-        env:
-          GHCR_USERNAME: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-        run: |
-          ansible-playbook playbooks/deploy.yml \
-            -i inventory/hosts.ini \
-            -e target_env=production \
-            -e app_image=ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-production:${{ github.sha }}
+  pipeline:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target_env: production
+      base_url: ${{ vars.PRODUCTION_BASE_URL }}
+    secrets:
+      host: ${{ secrets.PRODUCTION_HOST }}
+      AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
