@@ -5,22 +5,19 @@
 # Collection v2.1 JSON, so scripts/postman-build.js converts the YAML to JSON
 # at CI time into build/postman/ (gitignored) and Newman runs the result.
 #
-# Triggers: every hour (cron), after a staging/production deploy succeeds,
-# and manually from the Actions tab.
+# Triggers: every hour (cron) and manually from the Actions tab.
+# Staging EC2 and Production EC2 run this same script after they update the
+# VM. Those runs fail the deploy and roll it back. This workflow does not.
 #
 # Target selection:
-#   - After a "Production EC2" deploy -> production (vars.PRODUCTION_BASE_URL)
-#   - After a "Staging EC2" deploy, hourly, or default manual run -> staging
-#     (vars.STAGING_BASE_URL, else http://127.0.0.1:3000 on this runner)
+#   - Hourly, or a manual run with an empty base_url -> vars.STAGING_BASE_URL
 #   - A manual run with the base_url input overrides everything
+#     (use that to point a manual run at production)
 name: API Tests (Newman)
 
 on:
   schedule:
     - cron: "0 * * * *" # every hour, on the hour (UTC)
-  workflow_run:
-    workflows: ["Staging EC2", "Production EC2"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       base_url:
@@ -31,9 +28,6 @@ on:
 jobs:
   newman:
     runs-on: self-hosted
-    # On a deploy (workflow_run) only run if that deploy actually succeeded.
-    # Schedule / manual runs are unaffected.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,28 +44,20 @@ jobs:
       - name: Resolve base URL
         id: target
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_WORKFLOW: ${{ github.event.workflow_run.name }}
           INPUT_BASE_URL: ${{ github.event.inputs.base_url }}
-          # Optional repo variables; staging falls back to this runner on :3000.
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
-          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
         run: |
           if [ -n "$INPUT_BASE_URL" ]; then
             # Manual override wins.
             target="manual"
             url="$INPUT_BASE_URL"
-          elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$TRIGGER_WORKFLOW" = "Production EC2" ]; then
-            target="production"
-            url="$PRODUCTION_BASE_URL"
           else
             target="staging"
-            url="${STAGING_BASE_URL:-http://127.0.0.1:3000}"
+            url="$STAGING_BASE_URL"
           fi
 
           if [ -z "$url" ]; then
-            echo "No URL configured for target '$target'." >&2
-            echo "Set the PRODUCTION_BASE_URL repo variable (e.g. http://<prod-ip>:3000)." >&2
+            echo "Set the STAGING_BASE_URL repo variable (e.g. http://<staging-ip>:3000)." >&2
             exit 1
           fi
 
@@ -80,20 +66,10 @@ jobs:
           echo "Testing $target at: $url"
 
       - name: Run Postman collections
-        run: |
-          status=0
-          for collection in build/postman/*.postman_collection.json; do
-            name="$(basename "$collection" .postman_collection.json)"
-            echo "::group::newman: $name (${{ steps.target.outputs.target }})"
-            # The collection requests reference {{STAGING_URL}}, so the resolved
-            # target URL (staging or production) is injected into that variable.
-            npx newman run "$collection" \
-              --env-var "STAGING_URL=${{ steps.target.outputs.base_url }}" \
-              --reporters cli,junit \
-              --reporter-junit-export "newman-${name}-results.xml" || status=1
-            echo "::endgroup::"
-          done
-          exit $status
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+          TARGET: ${{ steps.target.outputs.target }}
+        run: bash scripts/newman.sh "$BASE_URL" "$TARGET"
 
       - name: Upload results
         if: always()
