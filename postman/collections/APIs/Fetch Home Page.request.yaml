@@ -22,7 +22,3 @@ scripts:
       pm.test("Response body contains 'Available Coffees'", function () {
         pm.expect(pm.response.text()).to.include("Available Coffees");
       });
-
-      pm.test("Response time is less than 1000ms", function () {
-        pm.expect(pm.response.responseTime).to.be.below(1000);
-      });

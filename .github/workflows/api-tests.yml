@@ -1,4 +1,4 @@
-# Runs the Postman collection against the live staging API with Newman.
+# Runs the Postman collection against a live API with Newman.
 #
 # The tests are authored in Postman's git-native YAML format under
 # postman/collections/ (the single source of truth). Newman can only run
@@ -7,6 +7,12 @@
 #
 # Triggers: every hour (cron), after a staging/production deploy succeeds,
 # and manually from the Actions tab.
+#
+# Target selection:
+#   - After a "Production EC2" deploy -> production (vars.PRODUCTION_BASE_URL)
+#   - After a "Staging EC2" deploy, hourly, or default manual run -> staging
+#     (vars.STAGING_BASE_URL, else http://127.0.0.1:3000 on this runner)
+#   - A manual run with the base_url input overrides everything
 name: API Tests (Newman)
 
 on:
@@ -18,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: "Base URL to test (overrides the default staging URL)"
+        description: "Base URL to test (overrides the auto-selected target)"
         required: false
         default: ""
 
@@ -44,22 +50,43 @@ jobs:
       - name: Resolve base URL
         id: target
         env:
-          # Optional repo variable; falls back to the staging VM (this runner) on :3000.
-          REPO_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_WORKFLOW: ${{ github.event.workflow_run.name }}
           INPUT_BASE_URL: ${{ github.event.inputs.base_url }}
+          # Optional repo variables; staging falls back to this runner on :3000.
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
         run: |
-          url="$INPUT_BASE_URL"
-          [ -z "$url" ] && url="$REPO_BASE_URL"
-          [ -z "$url" ] && url="http://127.0.0.1:3000"
+          if [ -n "$INPUT_BASE_URL" ]; then
+            # Manual override wins.
+            target="manual"
+            url="$INPUT_BASE_URL"
+          elif [ "$EVENT_NAME" = "workflow_run" ] && [ "$TRIGGER_WORKFLOW" = "Production EC2" ]; then
+            target="production"
+            url="$PRODUCTION_BASE_URL"
+          else
+            target="staging"
+            url="${STAGING_BASE_URL:-http://127.0.0.1:3000}"
+          fi
+
+          if [ -z "$url" ]; then
+            echo "No URL configured for target '$target'." >&2
+            echo "Set the PRODUCTION_BASE_URL repo variable (e.g. http://<prod-ip>:3000)." >&2
+            exit 1
+          fi
+
           echo "base_url=$url" >> "$GITHUB_OUTPUT"
-          echo "Testing against: $url"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "Testing $target at: $url"
 
       - name: Run Postman collections
         run: |
           status=0
           for collection in build/postman/*.postman_collection.json; do
             name="$(basename "$collection" .postman_collection.json)"
-            echo "::group::newman: $name"
+            echo "::group::newman: $name (${{ steps.target.outputs.target }})"
+            # The collection requests reference {{STAGING_URL}}, so the resolved
+            # target URL (staging or production) is injected into that variable.
             npx newman run "$collection" \
               --env-var "STAGING_URL=${{ steps.target.outputs.base_url }}" \
               --reporters cli,junit \

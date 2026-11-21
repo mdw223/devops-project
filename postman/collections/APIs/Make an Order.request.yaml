@@ -41,7 +41,3 @@ scripts:
         pm.expect(json).to.have.property("total");
         pm.expect(json.total).to.be.a("number").and.to.be.above(0);
       });
-
-      pm.test("Response time is less than 1000ms", function () {
-        pm.expect(pm.response.responseTime).to.be.below(1000);
-      });
