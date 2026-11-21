@@ -87,3 +87,11 @@ jobs:
             -i inventory/hosts.ini \
             -e target_env=staging \
             -e app_image=ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-staging:${{ github.sha }}
+
+  # The runner is the staging VM, so the deployed app is on localhost.
+  # A failure here fails this workflow.
+  e2e:
+    needs: deploy
+    uses: ./.github/workflows/playwright.yml
+    with:
+      base_url: http://127.0.0.1:3000
