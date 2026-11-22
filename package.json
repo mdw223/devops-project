@@ -8,6 +8,7 @@
     "build": "node --check app.js && node --check db/pool.js && node --check db/migrate.js && node --check scripts/migrate.js",
     "migrate": "node scripts/migrate.js",
     "test": "sh scripts/test.sh",
+    "postman:build": "node scripts/postman-build.js",
     "lint": "eslint .",
     "prepare": "git config core.hooksPath .githooks"
   },
@@ -40,7 +41,9 @@
   },
   "devDependencies": {
     "chai": "^4.3.10",
+    "js-yaml": "^4.3.2",
     "mocha": "^10.2.0",
+    "newman": "^6.2.3",
     "supertest": "^6.3.3"
   }
 }

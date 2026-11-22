@@ -1,0 +1,49 @@
+$kind: http-request
+description: ""
+url: "{{STAGING_URL}}/orders"
+method: GET
+order: 5000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200", function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test("Response is a JSON array", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.be.an("array");
+      });
+
+      pm.test("Each item has orderId, coffeeName, quantity, and total fields", function () {
+        const json = pm.response.json();
+        pm.expect(json.length).to.be.at.least(1); // Ensure that there is at least one item in the array
+        json.forEach(function (item) {
+          pm.expect(item).to.have.property("orderId");
+          pm.expect(item).to.have.property("coffeeName");
+          pm.expect(item).to.have.property("quantity");
+          pm.expect(item).to.have.property("total");
+        });
+      });
+
+      pm.test("Each item's orderId is a number", function () {
+        const json = pm.response.json();
+        json.forEach(function (item) {
+          pm.expect(item.orderId).to.be.a("number");
+        });
+      });
+
+      pm.test("Each item's quantity is a positive number", function () {
+        const json = pm.response.json();
+        json.forEach(function (item) {
+          pm.expect(item.quantity).to.be.a("number").and.to.be.above(0);
+        });
+      });
+
+      pm.test("Each item's total is a positive number", function () {
+        const json = pm.response.json();
+        json.forEach(function (item) {
+          pm.expect(item.total).to.be.a("number").and.to.be.above(0);
+        });
+      });
+    language: text/javascript
