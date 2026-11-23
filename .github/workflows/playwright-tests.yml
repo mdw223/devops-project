@@ -1,0 +1,68 @@
+# Runs Playwright against a deployed site on a schedule and on demand.
+# Staging and production deploys call .github/workflows/playwright.yml
+# themselves, so this workflow does not also run after those deploys.
+#
+# Target selection:
+#   - A manual base_url overrides everything
+#   - A manual run with target "production" uses vars.PRODUCTION_BASE_URL
+#   - Otherwise (hourly, or manual target "staging") uses vars.STAGING_BASE_URL,
+#     or http://127.0.0.1:3000 on this runner
+name: Playwright Tests
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base URL to test (overrides the auto-selected target)"
+        required: false
+        default: ""
+      target:
+        description: "Deployed site to test when base URL is empty"
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  resolve:
+    runs-on: self-hosted
+    outputs:
+      base_url: ${{ steps.target.outputs.base_url }}
+    steps:
+      - name: Resolve base URL
+        id: target
+        env:
+          INPUT_BASE_URL: ${{ github.event.inputs.base_url }}
+          INPUT_TARGET: ${{ github.event.inputs.target }}
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          if [ -n "$INPUT_BASE_URL" ]; then
+            target="manual"
+            url="$INPUT_BASE_URL"
+          elif [ "$INPUT_TARGET" = "production" ]; then
+            target="production"
+            url="$PRODUCTION_BASE_URL"
+          else
+            target="staging"
+            url="${STAGING_BASE_URL:-http://127.0.0.1:3000}"
+          fi
+
+          if [ -z "$url" ]; then
+            echo "No URL configured for target '$target'." >&2
+            echo "Set the PRODUCTION_BASE_URL repo variable (e.g. http://<prod-ip>:3000)." >&2
+            exit 1
+          fi
+
+          echo "base_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Testing $target at: $url"
+
+  e2e:
+    needs: resolve
+    uses: ./.github/workflows/playwright.yml
+    with:
+      base_url: ${{ needs.resolve.outputs.base_url }}
