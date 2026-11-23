@@ -23,6 +23,8 @@ on:
         required: true
       POSTGRES_PASSWORD:
         required: true
+      DISCORD_DEPLOY_WEBHOOK_URL:
+        required: true
 
 permissions:
   contents: read
@@ -198,3 +200,47 @@ jobs:
         if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image == ''
         run: echo "API tests failed and no previous image was running. Leaving this deploy in place."
 
+
+
+  notify:
+    name: Discord Deployment Notification
+    needs: [compile, compose, deploy]
+    if: always()
+    runs-on: self-hosted
+
+    steps:
+      - name: Send Discord notification
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          COMPILE_RESULT: ${{ needs.compile.result }}
+          COMPOSE_RESULT: ${{ needs.compose.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+        run: |
+          if [ "$COMPILE_RESULT" = "success" ] &&
+             [ "$COMPOSE_RESULT" = "success" ] &&
+             [ "$DEPLOY_RESULT" = "success" ]; then
+            STATUS="SUCCESS"
+            EMOJI="✅"
+          else
+            STATUS="FAILED OR INCOMPLETE"
+            EMOJI="❌"
+          fi
+
+          MESSAGE="$EMOJI $TARGET_ENV Deployment: $STATUS
+          Repository: $REPOSITORY
+          Commit: ${COMMIT_SHA:0:7}
+          Compile: $COMPILE_RESULT
+          Docker Build: $COMPOSE_RESULT
+          Deploy: $DEPLOY_RESULT
+          Logs: $RUN_URL"
+
+          jq -n --arg content "$MESSAGE" '{content: $content}' |
+            curl --fail-with-body --silent --show-error \
+              --retry 3 \
+              -H "Content-Type: application/json" \
+              -d @- "$WEBHOOK_URL"
