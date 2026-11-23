@@ -198,10 +198,3 @@ jobs:
         if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image == ''
         run: echo "API tests failed and no previous image was running. Leaving this deploy in place."
 
-      - name: Upload API test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: newman-results
-          path: newman-*-results.xml
-          if-no-files-found: ignore
