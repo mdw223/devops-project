@@ -40,6 +40,18 @@
     mode: "0600"
   no_log: true
 
+- name: Create monitoring directory
+  ansible.builtin.file:
+      path: /opt/coffee/monitoring
+      state: directory
+      mode: "0755"
+
+- name: Copy Prometheus configuration
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../monitoring/prometheus.yml"
+    dest: /opt/coffee/monitoring/prometheus.yml
+    mode: "0644"
+
 - name: Log in to GHCR
   ansible.builtin.command:
     argv:
