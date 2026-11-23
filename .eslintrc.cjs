@@ -13,7 +13,7 @@ module.exports = {
 	parserOptions: {
 		ecmaVersion: 2021,
 	},
-	ignorePatterns: ['coverage/', 'node_modules/', 'pipeline-diagram.svg'],
+	ignorePatterns: ['coverage/', 'node_modules/', 'pipeline-diagram.svg', 'playwright-report/', 'test-results/'],
 	rules: {
 		'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
 		'security/detect-object-injection': 'off',
@@ -37,6 +37,12 @@ module.exports = {
 			env: {
 				jest: true,
 				mocha: true,
+			},
+		},
+		{
+			files: ['e2e/**/*.js', 'playwright.config.js'],
+			env: {
+				node: true,
 			},
 		},
 	],
