@@ -4,11 +4,33 @@ const express = require('express');
 const pool = require('./db/pool');
 const { migrate } = require('./db/migrate');
 
+
+const { register, httpRequests } = require('./metrics');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static('public'));
+
+
+// Record HTTP requests
+app.use((req, res, next) => {
+    if (req.path === '/metrics') {
+        return next();
+    }
+
+    res.on('finish', () => {
+        httpRequests.inc({
+            method: req.method,
+            route: req.route?.path || 'unmatched',
+            status_code: res.statusCode
+        });
+    });
+
+    next();
+});
+
 
 function handle(fn) {
 	return (req, res, next) => {
@@ -32,6 +54,16 @@ function orderJson(row) {
 		total: Number(row.total),
 	};
 }
+
+// Expose metrics to Prometheus
+app.get('/metrics', async (req, res, next) => {
+    try {
+        res.set('Content-Type', register.contentType);
+        res.end(await register.metrics());
+    } catch (error) {
+        next(error);
+    }
+});
 
 app.get('/coffees', handle(async (req, res) => {
 	const result = await pool.query(
