@@ -21,6 +21,7 @@ jobs:
       host: ${{ secrets.PRODUCTION_HOST }}
       AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
 
   # Playwright runs on the staging VM and opens the production site.
   # PRODUCTION_BASE_URL wins. Otherwise use http://<PRODUCTION_HOST>:3000.
