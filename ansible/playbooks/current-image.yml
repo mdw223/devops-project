@@ -1,0 +1,45 @@
+# Writes the image of the coffee-app container to a file on the runner.
+# An empty result means nothing is running yet, so a later test failure has
+# no image to roll back to. Run this before deploy.yml replaces the container.
+- name: Record the app image running on the VM
+  hosts: "{{ target_env }}"
+  gather_facts: false
+  tasks:
+    - name: Require a known environment
+      ansible.builtin.assert:
+        that:
+          - target_env in ['staging', 'production']
+          - current_image_file is defined
+          - current_image_file | length > 0
+        fail_msg: Pass target_env and current_image_file.
+
+    - name: Remove a stale capture
+      ansible.builtin.file:
+        path: "{{ current_image_file }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Read the coffee-app image
+      become: true
+      ansible.builtin.command:
+        argv:
+          - docker
+          - ps
+          - -a
+          - --filter
+          - name=^coffee-app$
+          - --format
+          - "{% raw %}{{.Image}}{% endraw %}"
+      register: inspected
+      changed_when: false
+
+    - name: Save the image for the workflow
+      ansible.builtin.copy:
+        dest: "{{ current_image_file }}"
+        content: "{{ inspected.stdout | trim }}\n"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      when: inspected.stdout | trim | length > 0

@@ -10,6 +10,7 @@
     "test": "sh scripts/test.sh",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
+    "postman:build": "node scripts/postman-build.js",
     "lint": "eslint .",
     "prepare": "git config core.hooksPath .githooks"
   },
@@ -42,7 +43,9 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "chai": "^4.3.10",
+    "js-yaml": "^4.3.2",
     "mocha": "^10.2.0",
+    "newman": "^6.2.3",
     "supertest": "^6.3.3"
   }
 }

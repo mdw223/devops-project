@@ -1,0 +1,7 @@
+name: Devops
+values:
+  - key: STAGING_URL
+    value: ''
+  - key: PRODUCTION_URL
+    value: ''
+color: 0

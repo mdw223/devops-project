@@ -2,6 +2,7 @@ coverage/
 node_modules/
 playwright-report/
 test-results/
+build/
 **/.env**
 !.env.example
 ansible/inventory/hosts.yml
