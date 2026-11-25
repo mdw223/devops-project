@@ -70,11 +70,3 @@ jobs:
           BASE_URL: ${{ steps.target.outputs.base_url }}
           TARGET: ${{ steps.target.outputs.target }}
         run: bash scripts/newman.sh "$BASE_URL" "$TARGET"
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: newman-results
-          path: newman-*-results.xml
-          if-no-files-found: ignore
