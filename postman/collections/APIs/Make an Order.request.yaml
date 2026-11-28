@@ -1,0 +1,43 @@
+$kind: http-request
+description: ""
+url: "{{STAGING_URL}}/order"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+        "coffeeId": 1,
+        "quantity": 3
+    }
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status code is 201", function () {
+        pm.response.to.have.status(201);
+      });
+
+      pm.test("Response has orderId field that is a number", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.have.property("orderId");
+        pm.expect(json.orderId).to.be.a("number");
+      });
+
+      pm.test("Response has coffeeName field that is a string", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.have.property("coffeeName");
+        pm.expect(json.coffeeName).to.be.a("string");
+      });
+
+      pm.test("Response has quantity field matching the requested quantity (3)", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.have.property("quantity");
+        pm.expect(json.quantity).to.eql(3);
+      });
+
+      pm.test("Response has total field that is a positive number", function () {
+        const json = pm.response.json();
+        pm.expect(json).to.have.property("total");
+        pm.expect(json.total).to.be.a("number").and.to.be.above(0);
+      });

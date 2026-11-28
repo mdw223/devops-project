@@ -1,0 +1,246 @@
+# Called by Staging EC2 and Production EC2.
+# target_env selects the image name, the Ansible group, and the Newman label.
+# base_url is required. Staging passes STAGING_BASE_URL and production passes
+# PRODUCTION_BASE_URL. A missing URL fails the workflow before it deploys.
+name: Deploy EC2
+
+on:
+  workflow_call:
+    inputs:
+      target_env:
+        description: staging or production
+        required: true
+        type: string
+      base_url:
+        description: URL Newman should call
+        required: true
+        type: string
+    secrets:
+      host:
+        description: Address Ansible SSHes to
+        required: true
+      AWS_SSH_KEY:
+        required: true
+      POSTGRES_PASSWORD:
+        required: true
+      DISCORD_DEPLOY_WEBHOOK_URL:
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  compile:
+    runs-on: self-hosted
+    steps:
+      - name: Require a known environment
+        env:
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          case "$TARGET_ENV" in
+            staging|production) ;;
+            *)
+              echo "target_env must be staging or production." >&2
+              exit 1
+              ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+  compose:
+    needs: compile
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-${{ inputs.target_env }}:${{ github.sha }}
+
+  # Staging: the runner is the staging VM, so host is 127.0.0.1.
+  # Production: the runner is still the staging VM, and host is the production VM.
+  # ubuntu's authorized_keys on the target must include the public half of AWS_SSH_KEY.
+  deploy:
+    needs: compose
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build collections (YAML -> v2.1 JSON)
+        run: npm run postman:build
+
+      - name: Resolve base URL
+        id: target
+        env:
+          TARGET_ENV: ${{ inputs.target_env }}
+          BASE_URL: ${{ inputs.base_url }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            if [ "$TARGET_ENV" = "production" ]; then
+              echo "Set the PRODUCTION_BASE_URL repo variable (e.g. http://<prod-ip>:3000)." >&2
+            else
+              echo "Set the STAGING_BASE_URL repo variable (e.g. http://<staging-ip>:3000)." >&2
+            fi
+            exit 1
+          fi
+          echo "url=$BASE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Install Ansible
+        run: |
+          if ! command -v ansible-playbook >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y python3-pip
+            python3 -m pip install --user ansible-core \
+              || python3 -m pip install --user --break-system-packages ansible-core
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Write SSH key and inventory
+        working-directory: ansible
+        env:
+          AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.host }}
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$AWS_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          ssh-keyscan -H "$DEPLOY_HOST" > "$HOME/.ssh/deploy_known_hosts"
+          cat > inventory/hosts.ini <<EOF
+          [${TARGET_ENV}]
+          ${TARGET_ENV}_vm ansible_host=${DEPLOY_HOST} ansible_user=ubuntu ansible_ssh_private_key_file=${HOME}/.ssh/deploy_key ansible_ssh_common_args="-o IdentitiesOnly=yes -o UserKnownHostsFile=${HOME}/.ssh/deploy_known_hosts"
+          EOF
+
+      # Captured before deploy.yml replaces coffee-app. Empty on the first deploy.
+      - name: Record the image currently on the VM
+        id: previous
+        working-directory: ansible
+        env:
+          CURRENT_IMAGE_FILE: ${{ runner.temp }}/current-image.txt
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          ansible-playbook playbooks/current-image.yml \
+            -i inventory/hosts.ini \
+            -e target_env="$TARGET_ENV" \
+            -e current_image_file="$CURRENT_IMAGE_FILE"
+          if [ -s "$CURRENT_IMAGE_FILE" ]; then
+            echo "image=$(tr -d '[:space:]' < "$CURRENT_IMAGE_FILE")" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        working-directory: ansible
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          APP_IMAGE: ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-${{ inputs.target_env }}:${{ github.sha }}
+        run: |
+          ansible-playbook playbooks/deploy.yml \
+            -i inventory/hosts.ini \
+            -e target_env="$TARGET_ENV" \
+            -e app_image="$APP_IMAGE"
+
+      - name: Run API tests
+        id: api_tests
+        env:
+          BASE_URL: ${{ steps.target.outputs.url }}
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          echo "Testing $TARGET_ENV at: $BASE_URL"
+          bash scripts/newman.sh "$BASE_URL" "$TARGET_ENV"
+
+      # The test step already failed this job. This puts the previous image back.
+      # Postgres data is left in place.
+      - name: Roll back to the previous image
+        if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image != ''
+        working-directory: ansible
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          echo "API tests failed. Deploying the previous image again."
+          ansible-playbook playbooks/deploy.yml \
+            -i inventory/hosts.ini \
+            -e target_env="$TARGET_ENV" \
+            -e "app_image=${PREVIOUS_IMAGE}"
+
+      - name: No previous image to roll back to
+        if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image == ''
+        run: echo "API tests failed and no previous image was running. Leaving this deploy in place."
+
+
+
+  notify:
+    name: Discord Deployment Notification
+    needs: [compile, compose, deploy]
+    if: always()
+    runs-on: self-hosted
+
+    steps:
+      - name: Send Discord notification
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+          TARGET_ENV: ${{ inputs.target_env }}
+          COMPILE_RESULT: ${{ needs.compile.result }}
+          COMPOSE_RESULT: ${{ needs.compose.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+        run: |
+          if [ "$COMPILE_RESULT" = "success" ] &&
+             [ "$COMPOSE_RESULT" = "success" ] &&
+             [ "$DEPLOY_RESULT" = "success" ]; then
+            STATUS="SUCCESS"
+            EMOJI="✅"
+          else
+            STATUS="FAILED OR INCOMPLETE"
+            EMOJI="❌"
+          fi
+
+          MESSAGE="$EMOJI $TARGET_ENV Deployment: $STATUS
+          Repository: $REPOSITORY
+          Commit: ${COMMIT_SHA:0:7}
+          Compile: $COMPILE_RESULT
+          Docker Build: $COMPOSE_RESULT
+          Deploy: $DEPLOY_RESULT
+          Logs: $RUN_URL"
+
+          jq -n --arg content "$MESSAGE" '{content: $content}' |
+            curl --fail-with-body --silent --show-error \
+              --retry 3 \
+              -H "Content-Type: application/json" \
+              -d @- "$WEBHOOK_URL"

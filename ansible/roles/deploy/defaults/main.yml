@@ -1,0 +1,6 @@
+app_port: 3000
+postgres_user: coffee
+postgres_db: coffee
+# these variable are the same for both staging and production
+# the env template will write these values to the .env file for the app_image
+# will open the site at http://<staging-public-ip>:3000 or http://<production-public-ip>:3000

@@ -1,0 +1,33 @@
+name: Staging EC2
+
+# The self-hosted runner is the staging VM. STAGING_HOST must be 127.0.0.1
+# so the job does not SSH to the VM's public IP. ubuntu's authorized_keys
+# must include the public half of AWS_SSH_KEY.
+
+on:
+  push:
+    branches: ["release/**"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target_env: staging
+      base_url: ${{ vars.STAGING_BASE_URL }}
+    secrets:
+      host: ${{ secrets.STAGING_HOST }}
+      AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+
+  # The runner is the staging VM, so the deployed app is on localhost.
+  # A failure here fails this workflow.
+  e2e:
+    needs: pipeline
+    uses: ./.github/workflows/playwright.yml
+    with:
+      base_url: http://127.0.0.1:3000

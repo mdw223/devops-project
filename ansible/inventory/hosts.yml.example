@@ -1,0 +1,20 @@
+# Two VMs. The self-hosted runner lives on the staging VM, so staging_vm is
+# the only inventory host for that machine.
+# For the staging deploy, STAGING_HOST is 127.0.0.1: the job SSHes from that
+# VM to itself, and the public IP usually is not reachable from inside it.
+# ubuntu on staging needs the AWS_SSH_KEY public half in ~/.ssh/authorized_keys.
+# This is for a manual, local run of the ansible playbook.
+all:
+  vars:
+    ansible_user: ubuntu
+    ansible_ssh_private_key_file: ~/.ssh/aws-key.pem
+    ansible_ssh_common_args: "-o IdentitiesOnly=yes"
+  children:
+    staging:
+      hosts:
+        staging_vm:
+          ansible_host: STAGING_IP
+    production:
+      hosts:
+        production_vm:
+          ansible_host: PRODUCTION_IP

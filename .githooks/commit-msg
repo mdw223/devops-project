@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# runs after you write the message and rejects the commit if it doesn't match
+first_line=$(head -n1 "$1")
+
+# let merge and revert commits through
+if echo "$first_line" | grep -qE '^(Merge|Revert) '; then exit 0; fi
+
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore): #[0-9]+ .{3,}$'
+
+if ! echo "$first_line" | grep -qE "$pattern"; then
+  echo "❌ Commit rejected. Message must look like:"
+  echo "   fix: #12 corrected null check in login form"
+  echo "   feat: #7 add password reset endpoint"
+  echo ""
+  echo "   Yours: $first_line"
+  exit 1
+fi

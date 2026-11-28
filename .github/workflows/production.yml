@@ -1,0 +1,57 @@
+name: Production EC2
+
+# The runner is the staging VM. PRODUCTION_HOST is the production VM, not 127.0.0.1.
+# ubuntu's authorized_keys on that VM must include the public half of AWS_SSH_KEY.
+
+on:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      target_env: production
+      base_url: ${{ vars.PRODUCTION_BASE_URL }}
+    secrets:
+      host: ${{ secrets.PRODUCTION_HOST }}
+      AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+
+  # Playwright runs on the staging VM and opens the production site.
+  # PRODUCTION_BASE_URL wins. Otherwise use http://<PRODUCTION_HOST>:3000.
+  # A failure here fails this workflow.
+  e2e-target:
+    needs: pipeline
+    runs-on: self-hosted
+    outputs:
+      base_url: ${{ steps.target.outputs.base_url }}
+    steps:
+      - name: Resolve base URL
+        id: target
+        env:
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+        run: |
+          if [ -n "$PRODUCTION_BASE_URL" ]; then
+            url="$PRODUCTION_BASE_URL"
+          elif [ -n "$PRODUCTION_HOST" ]; then
+            url="http://${PRODUCTION_HOST}:3000"
+          else
+            echo "No production URL configured." >&2
+            echo "Set the PRODUCTION_BASE_URL repo variable or the PRODUCTION_HOST secret." >&2
+            exit 1
+          fi
+          echo "base_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Testing production at: $url"
+
+  e2e:
+    needs: e2e-target
+    uses: ./.github/workflows/playwright.yml
+    with:
+      base_url: ${{ needs.e2e-target.outputs.base_url }}

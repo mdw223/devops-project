@@ -1,0 +1,72 @@
+# Runs the Postman collection against a live API with Newman.
+#
+# The tests are authored in Postman's git-native YAML format under
+# postman/collections/ (the single source of truth). Newman can only run
+# Collection v2.1 JSON, so scripts/postman-build.js converts the YAML to JSON
+# at CI time into build/postman/ (gitignored) and Newman runs the result.
+#
+# Triggers: every hour (cron) and manually from the Actions tab.
+# Staging EC2 and Production EC2 run this same script after they update the
+# VM. Those runs fail the deploy and roll it back. This workflow does not.
+#
+# Target selection:
+#   - Hourly, or a manual run with an empty base_url -> vars.STAGING_BASE_URL
+#   - A manual run with the base_url input overrides everything
+#     (use that to point a manual run at production)
+name: API Tests (Newman)
+
+on:
+  schedule:
+    - cron: "0 * * * *" # every hour, on the hour (UTC)
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base URL to test (overrides the auto-selected target)"
+        required: false
+        default: ""
+
+jobs:
+  newman:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build collections (YAML -> v2.1 JSON)
+        run: npm run postman:build
+
+      - name: Resolve base URL
+        id: target
+        env:
+          INPUT_BASE_URL: ${{ github.event.inputs.base_url }}
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        run: |
+          if [ -n "$INPUT_BASE_URL" ]; then
+            # Manual override wins.
+            target="manual"
+            url="$INPUT_BASE_URL"
+          else
+            target="staging"
+            url="$STAGING_BASE_URL"
+          fi
+
+          if [ -z "$url" ]; then
+            echo "Set the STAGING_BASE_URL repo variable (e.g. http://<staging-ip>:3000)." >&2
+            exit 1
+          fi
+
+          echo "base_url=$url" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "Testing $target at: $url"
+
+      - name: Run Postman collections
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+          TARGET: ${{ steps.target.outputs.target }}
+        run: bash scripts/newman.sh "$BASE_URL" "$TARGET"
