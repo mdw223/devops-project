@@ -21,3 +21,16 @@ jobs:
       host: ${{ secrets.PRODUCTION_HOST }}
       AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+
+  # Playwright runs on the staging VM and opens the production site.
+  # Pass PRODUCTION_BASE_URL directly. Copying it through a job output
+  # drops the value: the URL contains PRODUCTION_HOST, and GitHub skips
+  # outputs that contain a secret ("Skip output 'base_url' since it may
+  # contain secret."), so the Playwright job receives an empty BASE_URL.
+  # A failure here fails this workflow.
+  e2e:
+    needs: pipeline
+    uses: ./.github/workflows/playwright.yml
+    with:
+      base_url: ${{ vars.PRODUCTION_BASE_URL }}
