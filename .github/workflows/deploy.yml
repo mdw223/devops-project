@@ -1,7 +1,6 @@
 # Called by Staging EC2 and Production EC2.
-# target_env selects the image name, the Ansible group, and the Newman label.
-# base_url is required. Staging passes STAGING_BASE_URL and production passes
-# PRODUCTION_BASE_URL. A missing URL fails the workflow before it deploys.
+# target_env selects the image name, Ansible group, and Newman label.
+# base_url is required.
 name: Deploy EC2
 
 on:
@@ -31,9 +30,11 @@ permissions:
   packages: write
 
 jobs:
+
   compile:
     runs-on: self-hosted
     steps:
+
       - name: Require a known environment
         env:
           TARGET_ENV: ${{ inputs.target_env }}
@@ -54,12 +55,14 @@ jobs:
           cache: npm
 
       - run: npm ci
+
       - run: npm run build
 
   compose:
     needs: compile
     runs-on: self-hosted
     steps:
+
       - uses: actions/checkout@v4
 
       - name: Login to GHCR
@@ -75,14 +78,20 @@ jobs:
           context: .
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/coffee-delivery-api-${{ inputs.target_env }}:${{ github.sha }}
-
   # Staging: the runner is the staging VM, so host is 127.0.0.1.
-  # Production: the runner is still the staging VM, and host is the production VM.
-  # ubuntu's authorized_keys on the target must include the public half of AWS_SSH_KEY.
+  # Production: the runner is still the staging VM,
+  # and host is the production VM.
+
   deploy:
     needs: compose
     runs-on: self-hosted
+    outputs:
+      api_tests: ${{ steps.api_tests.outcome }}
+      deployment: ${{ steps.deployment.outcome }}
+      rollback: ${{ steps.rollback.outcome }}
+      previous_image: ${{ steps.previous.outputs.image }}
     steps:
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -136,8 +145,9 @@ jobs:
           [${TARGET_ENV}]
           ${TARGET_ENV}_vm ansible_host=${DEPLOY_HOST} ansible_user=ubuntu ansible_ssh_private_key_file=${HOME}/.ssh/deploy_key ansible_ssh_common_args="-o IdentitiesOnly=yes -o UserKnownHostsFile=${HOME}/.ssh/deploy_known_hosts"
           EOF
+      # Captured before deploy.yml replaces coffee-app.
+      # Empty on the first deployment.
 
-      # Captured before deploy.yml replaces coffee-app. Empty on the first deploy.
       - name: Record the image currently on the VM
         id: previous
         working-directory: ansible
@@ -156,6 +166,7 @@ jobs:
           fi
 
       - name: Deploy
+        id: deployment
         working-directory: ansible
         env:
           GHCR_USERNAME: ${{ github.actor }}
@@ -177,10 +188,12 @@ jobs:
         run: |
           echo "Testing $TARGET_ENV at: $BASE_URL"
           bash scripts/newman.sh "$BASE_URL" "$TARGET_ENV"
+      # The test step already failed this job.
+      # Restore the previous application image.
+      # PostgreSQL data is left in place.
 
-      # The test step already failed this job. This puts the previous image back.
-      # Postgres data is left in place.
       - name: Roll back to the previous image
+        id: rollback
         if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image != ''
         working-directory: ansible
         env:
@@ -198,49 +211,244 @@ jobs:
 
       - name: No previous image to roll back to
         if: failure() && steps.api_tests.outcome == 'failure' && steps.previous.outputs.image == ''
-        run: echo "API tests failed and no previous image was running. Leaving this deploy in place."
-
-
+        run: |
+          echo "API tests failed and no previous image was running."
+          echo "Leaving this deploy in place."
+  # Always notify Discord after all jobs and rollback attempts.
+  # Uses a GitHub-hosted runner independently of the staging VM.
 
   notify:
-    name: Discord Deployment Notification
+    name: Discord Notification
+    runs-on: self-hosted
     needs: [compile, compose, deploy]
     if: always()
-    runs-on: self-hosted
-
+    runs-on: ubuntu-latest
     steps:
+
       - name: Send Discord notification
+        continue-on-error: true
         env:
-          WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL}}
           TARGET_ENV: ${{ inputs.target_env }}
+          BASE_URL: ${{ inputs.base_url }}
           COMPILE_RESULT: ${{ needs.compile.result }}
           COMPOSE_RESULT: ${{ needs.compose.result }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
+          DEPLOYMENT_RESULT: ${{ needs.deploy.outputs.deployment }}
+          API_TEST_RESULT: ${{ needs.deploy.outputs.api_tests }}
+          ROLLBACK_RESULT: ${{ needs.deploy.outputs.rollback }}
+          PREVIOUS_IMAGE: ${{ needs.deploy.outputs.previous_image }}
           REPOSITORY: ${{ github.repository }}
-          COMMIT_SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-
         run: |
-          if [ "$COMPILE_RESULT" = "success" ] &&
-             [ "$COMPOSE_RESULT" = "success" ] &&
-             [ "$DEPLOY_RESULT" = "success" ]; then
-            STATUS="SUCCESS"
-            EMOJI="✅"
-          else
-            STATUS="FAILED OR INCOMPLETE"
-            EMOJI="❌"
+          FAILED_JOBS=""
+          FAILURE_REASON="None"
+          # Identify failed jobs.
+          if [ "$COMPILE_RESULT" = "failure" ]; then
+            FAILED_JOBS="${FAILED_JOBS}compile "
+            FAILURE_REASON="Environment validation, dependency installation, or application build failed."
           fi
-
-          MESSAGE="$EMOJI $TARGET_ENV Deployment: $STATUS
-          Repository: $REPOSITORY
-          Commit: ${COMMIT_SHA:0:7}
-          Compile: $COMPILE_RESULT
-          Docker Build: $COMPOSE_RESULT
-          Deploy: $DEPLOY_RESULT
-          Logs: $RUN_URL"
-
-          jq -n --arg content "$MESSAGE" '{content: $content}' |
-            curl --fail-with-body --silent --show-error \
-              --retry 3 \
-              -H "Content-Type: application/json" \
-              -d @- "$WEBHOOK_URL"
+          if [ "$COMPOSE_RESULT" = "failure" ]; then
+            FAILED_JOBS="${FAILED_JOBS}compose "
+            FAILURE_REASON="Docker image build or GHCR operation failed."
+          fi
+          if [ "$DEPLOY_RESULT" = "failure" ]; then
+            FAILED_JOBS="${FAILED_JOBS}deploy "
+            if [ "$ROLLBACK_RESULT" = "failure" ]; then
+              FAILURE_REASON="API tests failed and rollback failed."
+            elif [ "$API_TEST_RESULT" = "failure" ]; then
+              FAILURE_REASON="Newman API tests failed."
+            elif [ "$DEPLOYMENT_RESULT" = "failure" ]; then
+              FAILURE_REASON="Ansible deployment failed."
+            else
+              FAILURE_REASON="Deployment preparation or configuration failed."
+            fi
+          fi
+          # Determine overall workflow status.
+          if [ -n "$FAILED_JOBS" ]; then
+            TITLE="❌ ${TARGET_ENV^^} Deployment Failed"
+            COLOR=15158332
+          elif [[ "$COMPILE_RESULT" == "cancelled" ||
+                  "$COMPOSE_RESULT" == "cancelled" ||
+                  "$DEPLOY_RESULT" == "cancelled" ]]; then
+            TITLE="⚠️ ${TARGET_ENV^^} Deployment Cancelled"
+            COLOR=16776960
+            FAILURE_REASON="Workflow execution was cancelled."
+          elif [[ "$COMPILE_RESULT" == "success" &&
+                  "$COMPOSE_RESULT" == "success" &&
+                  "$DEPLOY_RESULT" == "success" ]]; then
+            TITLE="✅ ${TARGET_ENV^^} Deployment Successful"
+            COLOR=3066993
+          else
+            TITLE="⚠️ ${TARGET_ENV^^} Deployment Incomplete"
+            COLOR=16776960
+            FAILURE_REASON="One or more required jobs did not complete."
+          fi
+          FAILED_JOBS="${FAILED_JOBS:-None}"
+          # Determine rollback status.
+          if [ "$ROLLBACK_RESULT" = "success" ]; then
+            ROLLBACK_STATUS="✅ Previous image restored successfully."
+          elif [ "$ROLLBACK_RESULT" = "failure" ]; then
+            ROLLBACK_STATUS="❌ Rollback failed. Manual intervention required."
+          elif [ "$ROLLBACK_RESULT" = "cancelled" ]; then
+            ROLLBACK_STATUS="⚠️ Rollback was cancelled."
+          elif [[ "$API_TEST_RESULT" == "failure" &&
+                  -z "$PREVIOUS_IMAGE" ]]; then
+            ROLLBACK_STATUS="⚠️ No previous image available. Failed deployment remains in place."
+          elif [ "$DEPLOYMENT_RESULT" = "failure" ]; then
+            ROLLBACK_STATUS="⚠️ Not attempted. Deployment failed before API testing."
+          else
+            ROLLBACK_STATUS="Not required or not performed."
+          fi
+          # Format individual job results.
+          format_status() {
+            case "$1" in
+              success)   echo "✅ Success" ;;
+              failure)   echo "❌ Failed" ;;
+              skipped)   echo "⏭️ Skipped" ;;
+              cancelled) echo "⚠️ Cancelled" ;;
+              *)         echo "➖ Not executed" ;;
+            esac
+          }
+          COMPILE_STATUS=$(format_status "$COMPILE_RESULT")
+          COMPOSE_STATUS=$(format_status "$COMPOSE_RESULT")
+          DEPLOY_STATUS=$(format_status "$DEPLOY_RESULT")
+          ANSIBLE_STATUS=$(format_status "$DEPLOYMENT_RESULT")
+          API_TEST_STATUS=$(format_status "$API_TEST_RESULT")
+          # Construct the Discord embed.
+          jq -n \
+            --arg title "$TITLE" \
+            --argjson color "$COLOR" \
+            --arg environment "$TARGET_ENV" \
+            --arg repository "$REPOSITORY" \
+            --arg branch "$BRANCH" \
+            --arg commit "${COMMIT:0:7}" \
+            --arg actor "$ACTOR" \
+            --arg run_number "$RUN_NUMBER" \
+            --arg run_attempt "$RUN_ATTEMPT" \
+            --arg compile "$COMPILE_STATUS" \
+            --arg compose "$COMPOSE_STATUS" \
+            --arg deploy "$DEPLOY_STATUS" \
+            --arg ansible "$ANSIBLE_STATUS" \
+            --arg tests "$API_TEST_STATUS" \
+            --arg failed "$FAILED_JOBS" \
+            --arg reason "$FAILURE_REASON" \
+            --arg rollback "$ROLLBACK_STATUS" \
+            --arg previous_image "${PREVIOUS_IMAGE:-None}" \
+            --arg base_url "${BASE_URL:-Not configured}" \
+            --arg run_url "$RUN_URL" \
+            --arg timestamp "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            '{
+              username: "EC2 Deployment",
+              allowed_mentions: {
+                parse: []
+              },
+              embeds: [{
+                title: $title,
+                color: $color,
+                url: $run_url,
+                timestamp: $timestamp,
+                fields: [
+                  {
+                    name: "Environment",
+                    value: $environment,
+                    inline: true
+                  },
+                  {
+                    name: "Repository",
+                    value: $repository,
+                    inline: true
+                  },
+                  {
+                    name: "Branch",
+                    value: $branch,
+                    inline: true
+                  },
+                  {
+                    name: "Commit",
+                    value: $commit,
+                    inline: true
+                  },
+                  {
+                    name: "Triggered By",
+                    value: $actor,
+                    inline: true
+                  },
+                  {
+                    name: "Workflow Run",
+                    value: ("#" + $run_number + " (Attempt " + $run_attempt + ")"),
+                    inline: true
+                  },
+                  {
+                    name: "Compile",
+                    value: $compile,
+                    inline: true
+                  },
+                  {
+                    name: "Compose",
+                    value: $compose,
+                    inline: true
+                  },
+                  {
+                    name: "Deploy",
+                    value: $deploy,
+                    inline: true
+                  },
+                  {
+                    name: "Ansible Deployment",
+                    value: $ansible,
+                    inline: true
+                  },
+                  {
+                    name: "Newman API Tests",
+                    value: $tests,
+                    inline: true
+                  },
+                  {
+                    name: "Failed Jobs",
+                    value: $failed,
+                    inline: true
+                  },
+                  {
+                    name: "Failure Reason",
+                    value: $reason,
+                    inline: false
+                  },
+                  {
+                    name: "Rollback Status",
+                    value: $rollback,
+                    inline: false
+                  },
+                  {
+                    name: "Previous Image",
+                    value: $previous_image,
+                    inline: false
+                  },
+                  {
+                    name: "Application URL",
+                    value: $base_url,
+                    inline: false
+                  },
+                  {
+                    name: "Workflow Logs",
+                    value: ("[View GitHub Actions Logs](" + $run_url + ")"),
+                    inline: false
+                  }
+                ],
+                footer: {
+                  text: "GitHub Actions | EC2 CI/CD Pipeline"
+                }
+              }]
+            }' > "$RUNNER_TEMP/discord-payload.json"
+          # Send notification.
+          curl --fail-with-body --silent --show-error \
+            --max-time 30 \
+            -H "Content-Type: application/json" \
+            -X POST \
+            --data @"$RUNNER_TEMP/discord-payload.json" \
+            "$DISCORD_WEBHOOK_URL"
