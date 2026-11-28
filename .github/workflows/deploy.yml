@@ -219,6 +219,7 @@ jobs:
 
   notify:
     name: Discord Notification
+    runs-on: self-hosted
     needs: [compile, compose, deploy]
     if: always()
     runs-on: ubuntu-latest
