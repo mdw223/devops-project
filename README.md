@@ -3,13 +3,31 @@
 
 Assumes that you have Docker.
 
+## Repository layout
+
+| Path | Contents |
+|------|----------|
+| `app.js`, `public/`, `db/`, `scripts/migrate.js` | The Coffee Order app: Express API, front end, Postgres pool and migrations |
+| `metrics.js`, `monitoring/prometheus.yml` | Prometheus metrics for the app and the Prometheus scrape config (see Monitoring) |
+| `Dockerfile`, `compose.yml`, `compose.test.yml` | App image, local stack, and the throwaway stack `npm test` uses |
+| `ansible/` | Playbooks and roles that set up the VMs and deploy the app (see Deployment) |
+| `.github/workflows/` | CI and CD pipelines (see Workflows) |
+| `test/` | Jest tests (`npm test`) |
+| `e2e/`, `playwright.config.js` | Playwright browser tests (`npm run test:e2e`) |
+| `postman/`, `.postman/`, `scripts/postman-build.js`, `scripts/newman.sh` | Postman API tests and the scripts that run them with Newman |
+| `scripts/test.sh` | Runs Jest against a temporary Postgres container |
+| `.githooks/`, `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` | Commit message hook, issue and PR templates |
+| `docs/` | Proposal, status report, final report, and pipeline diagrams (`pipeline-diagram-final.d2` is the current pipeline) |
+
 ## Architecture
 
-Two containers: `coffee-app` and `coffee-db`.
+Four containers: `coffee-app`, `coffee-db`, `coffee-prometheus`, and `coffee-grafana`.
 
-`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on `PORT` from `.env`. `public/script.js` calls those routes on the same host, so the page and the API are the same container. `compose.yml` builds that image on your machine. Staging and production pull a GHCR tag instead, described under Deployment.
+`coffee-app` runs `app.js`. Express serves the files in `public/` and the JSON routes `GET /coffees`, `POST /order`, and `GET /orders` on `PORT` from `.env`. It also serves `GET /metrics` for Prometheus. `public/script.js` calls those routes on the same host, so the page and the API are the same container. `compose.yml` builds that image on your machine. Staging and production pull a GHCR tag instead, described under Deployment.
 
 `coffee-db` is Postgres. The app reaches it with `DATABASE_URL` at hostname `db`. Data is kept in the `postgres_data` volume.
+
+`coffee-prometheus` and `coffee-grafana` are described under Monitoring.
 
 ## App
 
@@ -30,7 +48,7 @@ Two Ubuntu VMs. The staging VM runs the app and the self-hosted GitHub Actions r
 
 A push to `release/**` builds `ghcr.io/<owner>/coffee-delivery-api-staging:<git-sha>` and deploys it to staging. A push to `main` builds `ghcr.io/<owner>/coffee-delivery-api-production:<git-sha>` and deploys it to production. Both workflows run on the runner. The production job SSHes from the staging VM to the production VM.
 
-`compose.yml` stays the local file (`docker compose up --build`). On a VM, the `deploy` role writes `/opt/coffee/compose.yml` from `ansible/roles/deploy/templates/compose.yml.j2`. That file names the pushed image and has no `build:` key. Compose starts `coffee-app` and Postgres. The image command is `npm start`, which migrates the database and listens. `DATABASE_URL` uses hostname `db`. Postgres is not published on the VM. The app listens on port 3000. `docker compose down` does not pass `-v`, so the `postgres_data` volume stays. Ansible pulls the new image before it stops the old containers. If the pull fails, the containers that are already running stay up.
+`compose.yml` stays the local file (`docker compose up --build`). On a VM, the `deploy` role writes `/opt/coffee/compose.yml` from `ansible/roles/deploy/templates/compose.yml.j2`. That file names the pushed image and has no `build:` key. Compose starts `coffee-app`, Postgres, Prometheus, and Grafana. The image command is `npm start`, which migrates the database and listens. `DATABASE_URL` uses hostname `db`. Postgres is not published on the VM. The app listens on port 3000. `docker compose down` does not pass `-v`, so the `postgres_data` volume stays. Ansible pulls the new image before it stops the old containers. If the pull fails, the containers that are already running stay up.
 
 The `docker` role installs Docker Engine, Buildx, and the Compose plugin when `docker version` or `docker compose version` fails, then starts the service. The `deploy` role logs in to ghcr.io, writes `/opt/coffee/compose.yml` and `/opt/coffee/.env`, pulls, replaces the containers, and logs out. The registry username is `github.actor`. The password is the job's `GITHUB_TOKEN`. `POSTGRES_PASSWORD` is the Actions secret of the same name. Postgres user and database default to `coffee`. The playbook reads the token and the password from the job environment.
 
@@ -60,6 +78,24 @@ GitHub Actions secrets:
 | `STAGING_HOST` | `127.0.0.1`. The staging job SSHes from the staging VM to itself. The public IP is usually not reachable from inside the VM. |
 | `PRODUCTION_HOST` | Address of the production VM, reachable from staging on port 22 |
 | `POSTGRES_PASSWORD` | Password written to `/opt/coffee/.env` on each deploy |
+| `DISCORD_DEPLOY_WEBHOOK_URL` | Discord webhook that receives the result of each staging and production deploy |
+
+GitHub Actions variables (Settings → Secrets and variables → Actions → Variables):
+
+| Variable | Value |
+|----------|-------|
+| `STAGING_BASE_URL` | URL the tests call for staging, e.g. `http://<staging-public-ip>:3000` |
+| `PRODUCTION_BASE_URL` | URL the tests call for production, e.g. `http://<production-public-ip>:3000` |
+
+A deploy fails before it touches the VM if its base URL variable is empty.
+
+### Tests, rollback, and notification on each deploy
+
+After Ansible starts the new containers, the deploy job runs the Postman collections against the base URL with Newman. Before deploying, it runs `ansible/playbooks/current-image.yml`, which records the image `coffee-app` was running. If Newman fails, the job runs `deploy.yml` again with that recorded image, so the previous version is back up. The Postgres volume is not touched. On the first deploy there is no previous image, so the failed deploy stays in place.
+
+When the deploy job passes, Playwright runs against the same site. A Playwright failure fails the workflow but does not roll back.
+
+A final job posts the result of the compile, image build, and deploy jobs to Discord through `DISCORD_DEPLOY_WEBHOOK_URL`, with the commit and a link to the run. It runs whether the deploy passed or failed.
 
 Put the matching public key in `/home/ubuntu/.ssh/authorized_keys` on both VMs. The staging security group must allow outbound SSH to production on port 22. Each VM's security group must allow inbound TCP 3000, from your IP or from `0.0.0.0/0` if the site is public.
 
@@ -86,6 +122,48 @@ npm run test:e2e:ui
 ```bash
 BASE_URL=http://127.0.0.1:3000 npm run test:e2e
 ```
+
+The API tests live in `postman/collections/` in Postman's YAML format, which is the copy to edit. Newman only runs Collection v2.1 JSON, so `npm run postman:build` converts the YAML into `build/postman/` (gitignored). `scripts/newman.sh` runs every built collection against one URL. The second argument is a label for the log:
+
+```bash
+npm run postman:build
+bash scripts/newman.sh http://127.0.0.1:3000 local
+```
+
+Making an order through these tests also writes a real order to that site.
+
+## Workflows
+
+Everything in `.github/workflows/` runs on the self-hosted runner on the staging VM.
+
+| File | Trigger | What it does |
+|------|---------|--------------|
+| `ci.yml` | PR into `dev`, `main`, or `release/**` | ESLint (`npm run lint`) and a Gitleaks secret scan |
+| `commit-lint.yml` | PR into `dev`, `main`, or `release/**` | Fails if a commit message does not match `type: #issue description` |
+| `staging.yml` | Push to `release/**` | Calls `deploy.yml` with `target_env: staging`, then `playwright.yml` against staging |
+| `production.yml` | Push to `main` | Calls `deploy.yml` with `target_env: production`, then `playwright.yml` against `PRODUCTION_BASE_URL` |
+| `deploy.yml` | Called by `staging.yml` and `production.yml` | `npm run build`, build and push the GHCR image, Ansible deploy, Newman, rollback on failure, Discord notification |
+| `playwright.yml` | Called by other workflows | Installs Chromium and runs `npx playwright test` against the `base_url` input |
+| `api-tests.yml` | Hourly, or manual | Newman against `STAGING_BASE_URL`, or the `base_url` input. Does not roll back |
+| `playwright-tests.yml` | Hourly, or manual | Playwright against staging, or production or a `base_url` chosen in the manual run |
+
+The proposal's pipeline diagram is `docs/pipeline-diagram.d2`. The pipeline as built is `docs/pipeline-diagram-final.d2`. Render either with `d2 <file>.d2 <file>.svg`.
+
+## Monitoring
+
+`metrics.js` registers Node.js process metrics (memory, CPU, event loop) and a `coffee_http_requests_total` counter labeled by method, route, and status code. `app.js` counts every request except `/metrics` and serves the metrics at `GET /metrics`.
+
+`monitoring/prometheus.yml` tells Prometheus to scrape `app:3000` every 15 seconds. Grafana reads from Prometheus. Its dashboards show request volume, error responses, and resource use, and its alert rules send a message to Discord when a threshold is crossed. Grafana keeps dashboards and alert rules in the `grafana_data` volume, so they survive redeploys.
+
+Locally, `docker compose up` starts both. Prometheus is at `http://localhost:9090` and Grafana at `http://localhost:3001`.
+
+On the VMs, the `deploy` role copies `monitoring/prometheus.yml` to `/opt/coffee/monitoring/` and the compose template runs both containers. They listen only on `127.0.0.1` (Prometheus on 9090, Grafana on 3001), so reach them through an SSH tunnel:
+
+```bash
+ssh -i ~/.ssh/aws-key.pem -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 ubuntu@<vm-public-ip>
+```
+
+Then open `http://localhost:3001` and `http://localhost:9090`.
 
 ## Git branches
 
