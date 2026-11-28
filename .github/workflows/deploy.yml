@@ -22,8 +22,7 @@ on:
         required: true
       POSTGRES_PASSWORD:
         required: true
-      DISCORD_WEBHOOK_URL:
-        description: Discord deployment notification webhook
+      DISCORD_DEPLOY_WEBHOOK_URL:
         required: true
 
 permissions:
@@ -229,7 +228,7 @@ jobs:
       - name: Send Discord notification
         continue-on-error: true
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL}}
           TARGET_ENV: ${{ inputs.target_env }}
           BASE_URL: ${{ inputs.base_url }}
           COMPILE_RESULT: ${{ needs.compile.result }}

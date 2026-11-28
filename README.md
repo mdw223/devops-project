@@ -73,6 +73,20 @@ npm test
 
 That starts a temporary Postgres container, runs Jest in a container on the same Docker network, and removes both when the run finishes. The suite uses that database, not `coffee-db`.
 
+Playwright opens the site in Chromium. Start the app first (`docker compose up`), then:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+npm run test:e2e:ui
+```
+
+`npm run test:e2e` is headless. `npm run test:e2e:ui` opens the Playwright UI and runs the same files. Both use `BASE_URL`, which defaults to `http://127.0.0.1:3000`. Clicking Order places a real order on that site.
+
+```bash
+BASE_URL=http://127.0.0.1:3000 npm run test:e2e
+```
+
 ## Git branches
 
 | Branch | Role |
