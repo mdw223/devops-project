@@ -1,0 +1,103 @@
+vars: {
+  gh: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/github/github-original.svg"
+  ga: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/githubactions/githubactions-original.svg"
+  dk: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/docker/docker-original.svg"
+  an: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/ansible/ansible-original.svg"
+  pw: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/playwright/playwright-original.svg"
+  pm: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/postman/postman-original.svg"
+  aw: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/amazonwebservices/amazonwebservices-original.svg"
+  es: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/eslint/eslint-original.svg"
+  pr: "https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/prometheus/prometheus-original.svg"
+  gf: "https://cdn.simpleicons.org/grafana"
+  dc: "https://cdn.simpleicons.org/discord"
+  d2-config: {
+    layout-engine: dagre
+    pad: 40
+  }
+}
+
+grid-columns: 1
+grid-gap: 40
+
+classes: {
+  step: { style: { border-radius: 10; fill: white; stroke: "#cdd2e0"; font-size: 20 } }
+  fail: { style: { border-radius: 10; fill: "#fdf1f1"; stroke: "#d64545"; font-size: 20 } }
+  gate: { style: { border-radius: 10; fill: "#fff7e6"; stroke: "#d9961a"; font-size: 20; bold: true } }
+  pill: { shape: rectangle; style: { border-radius: 30; fill: "#f6f7fb"; stroke: "#1a2233"; stroke-width: 2; font-size: 20; bold: true } }
+  col:  { style: { border-radius: 14; fill: "#fafbfe"; stroke: "#d5d9e4"; stroke-width: 2; font-size: 24; bold: true } }
+  note: { style: { fill: transparent; stroke: transparent; font-size: 18 } }
+}
+
+chain: "" {
+  style: { fill: transparent; stroke: transparent }
+  grid-rows: 1
+  grid-gap: 110
+  developer: Developer { class: pill; icon: ${gh} }
+  feature: feature/* branch { class: pill; icon: ${gh} }
+  dev: dev branch { class: pill; icon: ${gh} }
+  release: release/* branch { class: pill; icon: ${gh} }
+  main: main branch { class: pill; icon: ${gh} }
+  developer -> feature: push
+  feature -> dev: "PR → checks → merge"
+  dev -> release: "PR → merge"
+  release -> main: "PR → manual approval → merge"
+}
+
+cols: "" {
+  style: { fill: transparent; stroke: transparent }
+  grid-rows: 1
+  grid-gap: 40
+
+  dev: Pull request checks {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Self-hosted runner · Staging EC2 { class: note; icon: ${aw} }
+    lint: ESLint { class: step; icon: ${es} }
+    secrets: Gitleaks secret scan { class: step; icon: ${ga} }
+    commits: Commit message lint { class: step; icon: ${ga} }
+  }
+
+  release: release/* → Staging {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Self-hosted runner · Staging EC2 { class: note; icon: ${aw} }
+    build: npm run build { class: step; icon: ${ga} }
+    push: Build + push image → GHCR (tag = commit SHA) { class: step; icon: ${dk} }
+    record: Record image currently running { class: step; icon: ${an} }
+    deploy: "Ansible: Big Flip deploy to Staging VM" { class: step; icon: ${an} }
+    api: Postman API tests (Newman) { class: step; icon: ${pm} }
+    rollback: "[FAIL] Auto-rollback to previous image" { class: fail; icon: ${an} }
+    e2e: Playwright E2E tests { class: step; icon: ${pw} }
+    notify: Discord deploy notification { class: step; icon: ${dc} }
+    gate: "[PASS] Manual approval gate" { class: gate; icon: ${gh} }
+  }
+
+  main: main → Production {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Staging EC2 runner → SSH → Production EC2 { class: note; icon: ${aw} }
+    build: npm run build { class: step; icon: ${ga} }
+    push: Build + push image → GHCR (tag = commit SHA) { class: step; icon: ${dk} }
+    record: Record image currently running { class: step; icon: ${an} }
+    deploy: "Ansible: Big Flip deploy to Production VM" { class: step; icon: ${an} }
+    api: Postman API tests (Newman) { class: step; icon: ${pm} }
+    rollback: "[FAIL] Auto-rollback to previous image" { class: fail; icon: ${an} }
+    e2e: Playwright E2E tests { class: step; icon: ${pw} }
+    notify: Discord deploy notification { class: step; icon: ${dc} }
+  }
+
+  runtime: Runtime monitoring (each VM) {
+    class: col
+    grid-columns: 1
+    grid-gap: 14
+    runner: Containers deployed by Ansible { class: note; icon: ${dk} }
+    metrics: "App exposes /metrics (prom-client)" { class: step; icon: ${ga} }
+    prom: Prometheus scrapes every 15s { class: step; icon: ${pr} }
+    graf: Grafana dashboards { class: step; icon: ${gf} }
+    alert: Grafana alert → Discord { class: fail; icon: ${dc} }
+    hourly: Hourly Newman + Playwright runs { class: step; icon: ${ga} }
+  }
+}
